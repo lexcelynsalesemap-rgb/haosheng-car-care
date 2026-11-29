@@ -523,83 +523,236 @@ async function loadServiceTechnicians() {
     setEditingService(service);
   }
 
+ 
+
+async function debugJobServices() {
+  const jobId = Number(id);
+
+  const { data: jobData, error: jobError } = await supabase
+    .from("jobs")
+    .select("id, services")
+    .eq("id", jobId)
+    .single();
+
+  const { data: jobServices, error: serviceError } = await supabase
+    .from("job_services")
+    .select("id, job_id, service_name")
+    .eq("job_id", jobId);
+
+  const report = {
+    jobId,
+    jobData,
+    jobError,
+    jobServices,
+    serviceError
+  };
+
+  console.log("FULL JOB DIAGNOSTIC:");
+  console.log(JSON.stringify(report, null, 2));
+
+  alert(JSON.stringify(report, null, 2));
+}
+
+
   // -----------------------------------
   // SAVE TECHNICIANS
   // -----------------------------------
 
-  async function saveTechnicians(service) {
-    if (!selectedTechs || selectedTechs.length === 0) {
-  console.error("NO TECHNICIANS SELECTED:", selectedTechs);
-  alert("No technicians selected. Nothing was changed.");
-  return;
-}
-    const { data: jobService, error } =
+  
+async function saveTechnicians(service) {
+  if (!selectedTechs || selectedTechs.length === 0) {
+    alert("Please select at least one technician.");
+    return;
+  }
+
+  try {
+    const jobId = Number(id);
+    const normalizedService = String(service || "")
+      .trim()
+      .toLowerCase();
+
+    if (!normalizedService) {
+      alert("Invalid service name.");
+      return;
+    }
+
+    // -----------------------------------
+    // 1. FIND THE JOB SERVICE
+    // -----------------------------------
+
+    const { data: allServiceRows, error: lookupError } =
       await supabase
         .from("job_services")
-        .select("id")
-        .eq("job_id", Number(id))
-        .eq("service_name", service)
-        .single();
+        .select("id, job_id, service_name")
+        .eq("job_id", jobId);
 
-    if (error || !jobService) {
-      console.error(
-        "SERVICE NOT FOUND:",
-        error
+    if (lookupError) {
+      throw new Error(
+        "Could not search job services: " + lookupError.message
       );
-
-      alert(tr("Service not found"));
-      return;
     }
 
-    const { error: deleteError } =
+    const matchingRows = (allServiceRows || []).filter(
+      (row) =>
+        String(row.service_name || "")
+          .trim()
+          .toLowerCase() === normalizedService
+    );
+
+    if (matchingRows.length > 1) {
+      throw new Error(
+        "Duplicate service records found. No technician assignments were changed."
+      );
+    }
+
+    let jobService = matchingRows[0];
+
+    // -----------------------------------
+    // 2. CREATE MISSING SERVICE RECORD
+    // -----------------------------------
+
+    if (!jobService) {
+      console.log("CREATING MISSING JOB SERVICE:", service);
+
+      const { data: newService, error: createError } =
+        await supabase
+          .from("job_services")
+          .insert({
+            job_id: jobId,
+            service_name: String(service).trim()
+          })
+          .select("id, job_id, service_name")
+          .single();
+
+      if (createError) {
+        throw new Error(
+          "Could not create missing service record: " +
+          createError.message
+        );
+      }
+
+      jobService = newService;
+    }
+
+    console.log("JOB SERVICE FOUND:", jobService);
+
+    // -----------------------------------
+    // 3. LOAD EXISTING TECHNICIAN ASSIGNMENTS
+    // -----------------------------------
+
+    const { data: existingAssignments, error: assignmentError } =
       await supabase
         .from("service_technicians")
-        .delete()
+        .select("id, technician_id, commission")
         .eq("service_id", jobService.id);
 
-    if (deleteError) {
-      console.error(
-        "DELETE TECHNICIANS ERROR:",
-        deleteError
+    if (assignmentError) {
+      throw new Error(
+        "Could not load existing technicians: " +
+        assignmentError.message
+      );
+    }
+
+    const existing = existingAssignments || [];
+
+    // -----------------------------------
+    // 4. SAVE SELECTED TECHNICIANS
+    // -----------------------------------
+
+    const selectedIds = selectedTechs.map(
+      (tech) => String(tech.id)
+    );
+
+    for (const tech of selectedTechs) {
+      const existingRecord = existing.find(
+        (row) =>
+          String(row.technician_id) === String(tech.id)
       );
 
-      alert(deleteError.message);
-      return;
-    }
+      const commission = Number(tech.commission || 0);
 
-    const rows = selectedTechs.map((tech) => ({
-      service_id: jobService.id,
-      technician_id: tech.id,
-      commission: Number(
-        tech.commission || 0
-      )
-    }));
-
-    if (rows.length > 0) {
-      const { error: insertError } =
-        await supabase
+      if (existingRecord) {
+        // Update existing assignment instead of deleting it.
+        const { error: updateError } = await supabase
           .from("service_technicians")
-          .insert(rows);
+          .update({
+            commission
+          })
+          .eq("id", existingRecord.id);
 
-      if (insertError) {
-        console.error(
-          "INSERT TECHNICIANS ERROR:",
-          insertError
-        );
+        if (updateError) {
+          throw new Error(
+            "Could not update technician commission: " +
+            updateError.message
+          );
+        }
+      } else {
+        // Insert only technicians who are not already assigned.
+        const { error: insertError } = await supabase
+          .from("service_technicians")
+          .insert({
+            service_id: jobService.id,
+            technician_id: tech.id,
+            commission
+          });
 
-        alert(insertError.message);
-        return;
+        if (insertError) {
+          throw new Error(
+            "Could not assign technician: " +
+            insertError.message
+          );
+        }
       }
-      console.log("TECHNICIAN SAVE SUCCESS:", rows);
     }
+
+    // -----------------------------------
+    // 5. REMOVE DESELECTED ASSIGNMENTS
+    // Only after all selected technicians saved successfully.
+    // -----------------------------------
+
+    const removedAssignments = existing.filter(
+      (row) =>
+        !selectedIds.includes(String(row.technician_id))
+    );
+
+    for (const removed of removedAssignments) {
+      const { error: deleteError } = await supabase
+        .from("service_technicians")
+        .delete()
+        .eq("id", removed.id);
+
+      if (deleteError) {
+        throw new Error(
+          "Technicians were saved, but a deselected assignment " +
+          "could not be removed: " + deleteError.message
+        );
+      }
+    }
+
+    // -----------------------------------
+    // 6. RELOAD AND FINISH
+    // -----------------------------------
 
     await loadServiceTechnicians();
 
     setEditingService(null);
     setSelectedTechs([]);
-console.log("FINAL SELECTED TECHNICIANS:", selectedTechs);
+
+    console.log("TECHNICIANS SAVED SUCCESSFULLY:", {
+      jobId,
+      service,
+      jobServiceId: jobService.id,
+      selectedTechs
+    });
+
     alert(tr("Technicians Updated"));
+
+  } catch (error) {
+    console.error("SAVE TECHNICIANS ERROR:", error);
+    alert(error.message || "Could not save technicians.");
   }
+}
+
 
   // -----------------------------------
   // ADD PAYMENT
@@ -827,6 +980,7 @@ console.log("FINAL SELECTED TECHNICIANS:", selectedTechs);
   // PAGE
   // -----------------------------------
 
+  
   return (
     <div style={styles.page}>
 
@@ -834,7 +988,25 @@ console.log("FINAL SELECTED TECHNICIANS:", selectedTechs);
         {tr("Job Details")}
       </h1>
 
+      {/* TEMPORARY DEBUG BUTTON */}
+      <button
+        onClick={debugJobServices}
+        style={{
+          background: "#dc2626",
+          color: "#ffffff",
+          padding: "12px 18px",
+          border: "none",
+          borderRadius: "8px",
+          cursor: "pointer",
+          marginBottom: "15px",
+          fontWeight: "bold"
+        }}
+      >
+        DEBUG JOB SERVICES
+      </button>
+
       <div style={styles.card}>
+
 
         {/* CUSTOMER */}
 

@@ -162,9 +162,18 @@ commission:t.commission
 if(rows.length){
 
 
-await supabase
-.from("service_technicians")
-.upsert(rows);
+const { data, error } = await supabase
+  .from("service_technicians")
+  .upsert(rows)
+  .select();
+
+if (error) {
+  console.error("TECHNICIAN ASSIGNMENT ERROR:", error);
+  alert("Technician assignment failed: " + error.message);
+  return;
+}
+
+console.log("TECHNICIANS SAVED:", data);
 
 
 }
