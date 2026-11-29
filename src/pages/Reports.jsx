@@ -3371,7 +3371,7 @@ async function printTeyseerReport() {
       typeof teyseerInvoiceNumber !==
         "undefined"
         ? teyseerInvoiceNumber
-        : "0007"
+        : "0008"
     ).padStart(4, "0");
 
   const printWindow = window.open(
@@ -4207,7 +4207,7 @@ async function exportTeyseerReportExcel() {
       typeof teyseerInvoiceNumber !==
         "undefined"
         ? teyseerInvoiceNumber
-        : "0006"
+        : "0008"
     ).padStart(4, "0");
 
   worksheet.mergeCells("A6:H6");
