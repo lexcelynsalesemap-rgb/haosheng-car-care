@@ -84,8 +84,8 @@ const TEYSEER_SOURCES = [
 ];
 
 const DEFAULT_PENDING = {
-  September: 0,
   October: 0,
+  November: 0,
 };
 
 const DEFAULT_PREVIOUS_TEYSEER = 181200;
@@ -739,7 +739,15 @@ const [reportMonth, setReportMonth] = useState(
   ============================================================
   */
 
-  async function loadReportSettings() {
+  
+/*
+  ============================================================
+  REPORT SETTINGS
+  ============================================================
+*/
+
+
+async function loadReportSettings() {
   const { data, error } = await supabase
     .from("report_settings")
     .select("*");
@@ -751,12 +759,12 @@ const [reportMonth, setReportMonth] = useState(
 
   if (!data) return;
 
-  const september = data.find(
-    (item) => item.setting_name === "September Pending"
-  );
-
   const october = data.find(
     (item) => item.setting_name === "October Pending"
+  );
+
+  const november = data.find(
+    (item) => item.setting_name === "November Pending"
   );
 
   const teyseer = data.find(
@@ -764,13 +772,13 @@ const [reportMonth, setReportMonth] = useState(
   );
 
   setManualPending({
-    September: september ? number(september.amount) : 0,
     October: october ? number(october.amount) : 0,
+    November: november ? number(november.amount) : 0,
   });
 
-  if (teyseer) {
-    setManualTeyseer(number(teyseer.amount));
-  }
+  setManualTeyseer(
+    teyseer ? number(teyseer.amount) : 0
+  );
 }
 
   async function saveSetting(
@@ -7643,6 +7651,7 @@ td {
   </button>
 </div>
 
+
 {activeSection === "settings" && (
   <>
     <div className="section">
@@ -7654,17 +7663,18 @@ td {
 
       <div className="settings-grid">
         {[
-          ["September", manualPending.September],
           ["October", manualPending.October],
+          ["November", manualPending.November],
         ].map(([month, amount]) => (
-          <div
-            className="setting"
-            key={month}
-          >
+          <div className="setting" key={month}>
             <div className="setting-title">
-              {month === "September"
-                ? (language === "ar" ? "مستحقات سبتمبر" : language === "zh" ? "九月待收款" : "September Pending")
-                : (language === "ar" ? "مستحقات أكتوبر" : language === "zh" ? "十月待收款" : "October Pending")}
+              {month === "October"
+                ? (language === "ar" ? "مستحقات أكتوبر" :
+                   language === "zh" ? "十月待收款" :
+                   "October Pending")
+                : (language === "ar" ? "مستحقات نوفمبر" :
+                   language === "zh" ? "十一月待收款" :
+                   "November Pending")}
             </div>
 
             <input
